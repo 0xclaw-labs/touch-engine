@@ -115,7 +115,7 @@ func (c *Client) ResolveSession(ctx context.Context, sessionToken string) (Princ
 		return Principal{}, ErrUnauthenticated
 	}
 	p := Principal{}
-	if v, ok := sessionString(rr.Session, "principal_id", "user_id"); ok {
+	if v, ok := sessionString(rr.Session, "principal_id", "user_id", "principalId", "userId"); ok {
 		p.ID = v
 	}
 	if v, ok := sessionString(rr.Session, "email"); ok {
