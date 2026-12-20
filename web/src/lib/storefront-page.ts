@@ -25,6 +25,20 @@ export interface StorefrontActionSnapshot {
   section_id: string;
 }
 
+export interface StorefrontModuleSetting {
+  id: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface StorefrontPresentation {
+  hero_title?: string;
+  hero_subtitle?: string;
+  hero_art?: "tea" | "cake" | "coffee";
+  template?: "paper" | "dark" | "sun";
+  modules?: StorefrontModuleSetting[];
+}
+
 export interface StorefrontDraftDoc {
   store_id: string;
   store_name?: string;
@@ -37,6 +51,7 @@ export interface StorefrontDraftDoc {
   offer_refs?: string[];
   campaign_refs?: string[];
   brand_ref?: string;
+  presentation?: StorefrontPresentation;
   published_revision: number;
   services_revision?: number;
 }
@@ -247,6 +262,7 @@ export function summaryLineCopy(line: string): string {
     campaign_refs_changed: `活动卡片有变化`,
     brand_changed: `品牌信息有变化`,
     services_changed: "Wi-Fi、微信或社群等连接服务配置有变化（含名称、连接信息与显示顺序）",
+    presentation_changed: "门店首页模板、头图与展示文案配置有变化",
   };
   return byKind[kind] ?? line;
 }
@@ -301,6 +317,7 @@ export interface PreviewPayload {
   actions?: StorefrontActionSnapshot[];
   activity_cards?: { campaign_code: string; state: string }[];
   services?: { service_id:string; label?:string; kind?:string; wifi?: {ssid?:string} }[];
+  presentation?: StorefrontPresentation;
   preview?: boolean;
 }
 

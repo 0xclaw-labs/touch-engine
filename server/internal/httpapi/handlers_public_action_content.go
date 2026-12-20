@@ -330,6 +330,10 @@ func (s *Server) handlePublicMediaAccess(w http.ResponseWriter, r *http.Request)
 	if !s.contentPackGate(w) {
 		return
 	}
+	s.handleMediaAccessIssue(w, r)
+}
+
+func (s *Server) handleMediaAccessIssue(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ActionSessionID string   `json:"action_session_id"`
 		HandoffID       string   `json:"handoff_id"`
@@ -710,5 +714,5 @@ func (s *Server) handleMerchantMediaAccess(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	r.SetPathValue("version", v.ID)
-	s.handlePublicMediaAccess(w, r)
+	s.handleMediaAccessIssue(w, r)
 }

@@ -47,11 +47,12 @@ type storefrontSectionIn struct {
 }
 
 type storefrontDraftPut struct {
-	ExpectedRevision *int                  `json:"expected_revision"`
-	Sections         []storefrontSectionIn `json:"sections"`
-	OfferRefs        []string              `json:"offer_refs"`
-	CampaignRefs     []string              `json:"campaign_refs"`
-	BrandRef         string                `json:"brand_ref"`
+	ExpectedRevision *int                          `json:"expected_revision"`
+	Sections         []storefrontSectionIn         `json:"sections"`
+	OfferRefs        []string                      `json:"offer_refs"`
+	CampaignRefs     []string                      `json:"campaign_refs"`
+	BrandRef         string                        `json:"brand_ref"`
+	Presentation     *storefrontversion.Presentation `json:"presentation"`
 }
 
 // GET /api/v1/stores/{id}/storefront-draft — the mutable draft + the published
@@ -105,6 +106,7 @@ func (s *Server) handleStorefrontDraftPut(w http.ResponseWriter, r *http.Request
 		OfferRefs:    in.OfferRefs,
 		CampaignRefs: in.CampaignRefs,
 		BrandRef:     in.BrandRef,
+		Presentation: in.Presentation,
 	}
 	for _, sec := range in.Sections {
 		doc.Sections = append(doc.Sections, storefrontversion.Section{
@@ -467,7 +469,7 @@ func (s *Server) storefrontDraftDocument(draft store.StorefrontVersion, publishe
 			"published_revision": published,
 		}
 	}
-	return map[string]any{
+	out := map[string]any{
 		"store_id": rec.ID, "store_name": rec.Name, "store_code": draft.StoreCode,
 		"revision": draft.Revision, "status": draft.Status,
 		"sections": draft.Sections, "actions": draft.Actions, "action_revision_refs": draft.ActionRefs,
@@ -475,4 +477,8 @@ func (s *Server) storefrontDraftDocument(draft store.StorefrontVersion, publishe
 		"published_revision": published,
 		"services":           draft.Services, "services_revision": draft.ServicesRevision,
 	}
+	if draft.Presentation != nil {
+		out["presentation"] = draft.Presentation
+	}
+	return out
 }

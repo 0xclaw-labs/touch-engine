@@ -155,8 +155,9 @@ func TestOpenCreatesSchema(t *testing.T) {
 		"template_assignment",
 		"tenant_exports",
 		"tenants",
-		// HUI-1665 增量(0040/0041)
+		// HUI-1665 增量(0040/0041) & v2 每日命中统计(0142)
 		"touchpoint_aliases",
+		"touchpoint_daily_stats",
 		// HUI-1663 (0129-0131) 实体交付:物理履约/事件账本/补换审计
 		"touchpoint_deliveries",
 		"touchpoint_delivery_events",

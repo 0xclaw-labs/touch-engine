@@ -8,14 +8,14 @@ export interface WorkNavItem {
 }
 
 export const WORK_PRIMARY_NAV: readonly WorkNavItem[] = [
-  { href: "/", label: "今天" },
-  { href: "/work/stores", label: "门店" },
-  { href: "/work/campaigns", label: "推广活动" },
-  { href: "/work/materials", label: "内容中心" },
-  { href: "/work/analytics", label: "经营结果" },
+  { href: "/", label: "今日门店" },
+  { href: "/work/stores", label: "首页与活动" },
 ];
 
 export const WORK_SECONDARY_NAV: readonly WorkNavItem[] = [
+  { href: "/work/campaigns", label: "推广活动" },
+  { href: "/work/materials", label: "内容中心" },
+  { href: "/work/analytics", label: "经营结果" },
   { href: "/agency", label: "代理工作台", roles: ["agent"] },
   { href: "/work/leads", label: "线索" },
   { href: "/work/rewards", label: "权益与团购" },
@@ -23,6 +23,18 @@ export const WORK_SECONDARY_NAV: readonly WorkNavItem[] = [
   { href: "/work/billing", label: "账单", roles: ["org_owner", "agent"] },
   { href: "/work/settings", label: "团队、权限与代理协作", roles: ["org_owner", "store_manager", "agent"] },
 ];
+
+export function workPageTitle(pathname: string | null | undefined, serviceLabel = SERVICE_DESK_LABEL): string {
+  const path = (pathname ?? "").split("?")[0].split("#")[0];
+  if (!path || path === "/") return "今日门店";
+  if (path === SERVICE_DESK_HREF || path.startsWith(`${SERVICE_DESK_HREF}/`)) return serviceLabel;
+  for (const item of [...WORK_PRIMARY_NAV, ...WORK_SECONDARY_NAV]) {
+    if (item.href !== "/" && (path === item.href || path.startsWith(`${item.href}/`))) {
+      return item.label;
+    }
+  }
+  return "碰一碰";
+}
 
 export function isNavAllowedForRole(roles: readonly string[] | undefined, role: string | undefined): boolean {
   const normalized = (role ?? "").trim();

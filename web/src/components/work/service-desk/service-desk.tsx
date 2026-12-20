@@ -14,6 +14,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText, useSession } from "@/components/work/merchant-session";
+import { Button } from "@/components/ui/button";
+import { PhonePreviewFrame } from "@/components/v2/PhonePreviewFrame";
+import { PrintCardsDialog, type PrintableTouchpoint } from "@/components/v2/PrintCardsDialog";
 import { benefitStatusText, canConfirmRewards, evidenceText, maskCode } from "@/lib/reward-ops";
 import {
   resolveServiceCredential,
@@ -101,6 +104,8 @@ export function ServiceDesk() {
   const [scanText, setScanText] = useState("");
   const [tab, setTab] = useState<"serve" | "records" | "history">("serve");
   const [stores, setStores] = useState<Array<{ id: string; name?: string }>>([]);
+  const [touchpoints, setTouchpoints] = useState<PrintableTouchpoint[]>([]);
+  const [printOpen, setPrintOpen] = useState(false);
   const [historyStoreId, setHistoryStoreId] = useState("");
   const [returnPath, setReturnPath] = useState<string | null>(null);
   const [scanNote, setScanNote] = useState("");
@@ -136,6 +141,12 @@ export function ServiceDesk() {
   useEffect(() => stopCamera, [stopCamera]);
 
   useEffect(() => {
+    const onOpenPrint = () => setPrintOpen(true);
+    window.addEventListener("pn:open-print-cards", onOpenPrint);
+    return () => window.removeEventListener("pn:open-print-cards", onOpenPrint);
+  }, []);
+
+  useEffect(() => {
     if (tab !== "serve") { stopCamera(); setCameraMode("idle"); }
   }, [tab, stopCamera]);
 
@@ -159,10 +170,11 @@ export function ServiceDesk() {
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [whoRes, campRes, storesRes] = await Promise.all([
+      const [whoRes, campRes, storesRes, tpRes] = await Promise.all([
         session.api("GET", "whoami"),
         session.api("GET", "campaigns"),
         session.api("GET", "stores"),
+        session.api("GET", "touchpoints"),
       ]);
       if (!alive) return;
       if (!campRes.ok) {
@@ -175,6 +187,11 @@ export function ServiceDesk() {
         setStoreScope(scope);
         setHistoryStoreId(scope);
         setRole(typeof whoRes.data.role === "string" ? whoRes.data.role : session.role);
+      }
+      if (tpRes.ok && Array.isArray(tpRes.data.items)) {
+        setTouchpoints(tpRes.data.items as PrintableTouchpoint[]);
+      } else {
+        setTouchpoints([]);
       }
       const items = Array.isArray(campRes.data.items) ? (campRes.data.items as CampaignItem[]) : [];
       setCampaigns(items);
@@ -486,221 +503,288 @@ export function ServiceDesk() {
   const confirmAllowed = canConfirmRewards(role || session.role);
   const reverseAllowed = (role || session.role) === "org_owner";
 
+  const activeStoreName = stores[0]?.name || session.tenantName || "当前门店";
+
   return (
     <main>
-      <h1 className="tk-title">确认与核销</h1>
-      <p className="tk-lead">
-        {storeScope ? "你正在为本店服务。" : "你正在为全门店服务。"}
-        扫描或输入顾客凭证，自动识别本店参与与权益；核对后明确办理，发放与核销分别留有记录。
-      </p>
-
-      {phase === "loading" ? <p className="tk-state" data-state="loading">正在读取…</p> : null}
-      {phase === "error" ? (
-        <p className="tk-state tk-danger" data-state="error">
-          {loadError || "没有读到门店数据。"}
-          <button className="tk-quiet" type="button" data-action="retry" onClick={() => setAttempt((a) => a + 1)}>重试</button>
-        </p>
-      ) : null}
-
-      {phase === "ready" ? (
-        <>
-          {returnPath ? <p><a className="tk-quiet" href={returnPath}>返回原权益记录</a></p> : null}
-          <nav className="tk-gap" aria-label="服务台页签">
-            <button className="tk-quiet" type="button" aria-current={tab === "serve" ? "page" : undefined} onClick={() => setTab("serve")}>办理</button>
-            <button className="tk-quiet" type="button" aria-current={tab === "records" ? "page" : undefined} onClick={() => setTab("records")}>待确认与权益记录</button>
-            <button className="tk-quiet" type="button" aria-current={tab === "history" ? "page" : undefined} onClick={() => setTab("history")}>历史与交班</button>
-          </nav>
-          <div hidden={tab !== "serve"}>
-          <section aria-label="扫描顾客凭证" data-section="scan">
-            <h2 className="tk-subtitle">扫描顾客凭证</h2>
-            <p className="tk-note">无需预选活动。参与核验凭据、权益展示码和旧券码都在这里办理；识别后不会自动发放或核销。</p>
-            {cameraMode === "camera" ? (
-              <div data-field="camera-view">
-                <video ref={videoRef} playsInline muted data-field="scan-video" className="tk-video" />
-                <button
-                  className="tk-quiet"
-                  type="button"
-                  data-action="stop-camera"
-                  onClick={() => {
-                    stopCamera();
-                    setCameraMode("idle");
-                  }}
-                >
-                  停止扫码
-                </button>
-              </div>
-            ) : (
-              <button className="tk-button" type="button" data-action="start-camera" disabled={busy} onClick={() => void startCamera()}>
-                扫描顾客二维码
-              </button>
-            )}
-            <div data-field="manual-entry">
-              <label className="tk-label">
-                手输顾客凭证（相机不可用时）
-                <input
-                  className="tk-input"
-                  data-field="scan-input"
-                  value={scanText}
-                  onChange={(event) => setScanText(event.target.value)}
-                  placeholder="核验凭据、展示码或券码"
-                  autoComplete="off"
-                  inputMode="text"
-                />
-              </label>
-              <button className="tk-quiet" type="button" data-action="open-credential" disabled={busy} onClick={() => void openCredential(scanText)}>
-                识别并打开凭证
-              </button>
-            </div>
-            {scanNote ? <p className="tk-note" data-field="scan-note">{scanNote}</p> : null}
-          </section>
-
-          {card ? (
-            <ParticipationCardView
-              key={card.id}
-              card={card}
-              campaignTitle={campaignTitle || "活动"}
-              batches={cardBatches}
-              benefit={cardBenefit}
-              canConfirm={confirmAllowed && card.confirmation_allowed === true}
-              busy={busy}
-              pendingConfirmation={pendingConfirmation?.participation_id === card.id ? pendingConfirmation : null}
-              onConfirm={(body, evidence) => void confirmCard(body, evidence)}
-              onNotFit={notFit}
-              onClose={() => setCard(null)}
-            />
-          ) : null}
-
-          {redemption ? (
-            <RedemptionCardView
-              key={redemption.id}
-              benefit={redemption}
-              reverseAllowed={reverseAllowed}
-              busy={busy}
-              onRedeem={(storeId) => void redeemBenefit(redemption, storeId)}
-              onReverse={(reason) => void reverseBenefit(redemption, reason)}
-              onClose={() => setRedemption(null)}
-            />
-          ) : null}
-
+      <div className="pn-scroll-inner">
+        <div className="pn-page-hdr">
+          <div>
+            <h1 className="pn-page-title">顾客与核销 · {activeStoreName}</h1>
+            <p className="pn-page-sub">
+              {storeScope ? "你正在为本店服务。" : "你正在为全门店服务。"}
+              扫描或输入顾客凭证，自动识别本店参与与权益；核对后明确办理，发放与核销分别留有记录。
+            </p>
           </div>
-          <div hidden={tab !== "records"}>
-          <label className="tk-label">查看活动的待确认与权益记录
-            <select className="tk-select" value={campaignId} onChange={(event) => setCampaignId(event.target.value)}>
-              <option value="">请选择要查看的活动</option>
-              {campaigns.map((item) => <option key={item.id} value={item.id}>{item.title || "未命名活动"}</option>)}
-            </select>
-          </label>
-          <section aria-label="待确认" data-section="review">
-            <h2 className="tk-subtitle">待确认（顾客自报）</h2>
-            {reviewQueue.length === 0 ? (
-              <p className="tk-note" data-field="review-empty">没有待核验的自报。空不是已处理。</p>
-            ) : (
-              <ul className="tk-list" data-field="review-list">
-                {reviewQueue.map((item) => (
-                  <li key={item.attempt_id}>
-                    自报 {item.platform} · 参与引用 {item.participation_ref}
-                    <span className="tk-note">（自报不是官方回执；请让顾客出示参与码，核对后在参与卡里确认）</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section aria-label="已发放与已核销记录" data-section="records">
-            <h2 className="tk-subtitle">已发放 / 已核销记录</h2>
-            {visibleBenefits.length === 0 ? (
-              <p className="tk-note" data-field="benefits-empty">
-                {storeScope ? "本店还没有权益记录。没有事实不写已发放。" : "还没有权益记录。没有事实不写已发放。"}
-              </p>
-            ) : (
-              <ul className="tk-list" data-field="benefit-list">
-                {visibleBenefits.map((ben) => (
-                  <li key={ben.id} data-benefit-id={ben.id} data-benefit-status={ben.status}>
-                    <span data-field="benefit-line">
-                      {benefitStatusText(ben.status)} · {evidenceText(ben.evidence)} · 券码 {maskCode(ben.code ?? "")}
-                      {ben.store_id ? ` · 门店 ${ben.store_id}` : ""}
-                    </span>
-                    <button
-                      className="tk-quiet"
-                      type="button"
-                      data-action="open-record"
-                      onClick={() => {
-                        setRedemption(ben);
-                        setCard(null);
-                        setTab("serve");
-                      }}
-                    >
-                      打开核销卡
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {reverseAllowed ? (
-              <p className="tk-note" data-field="reverse-note">更正撤销在核销卡里，仅总部角色可用，且必须注明原因。</p>
+          <div className="pn-row-actions">
+            {returnPath ? (
+              <a className="pn-btn pn-btn-ghost pn-btn-sm" href={returnPath}>
+                返回原权益记录
+              </a>
             ) : null}
-          </section>
-
+            <Button type="button" variant="outline" size="sm" onClick={() => setPrintOpen(true)}>
+              打印台卡
+            </Button>
           </div>
-          <div hidden={tab !== "history"}>
-          {!storeScope ? <label className="tk-label">交班门店
-            <select className="tk-select" value={historyStoreId} onChange={(event) => { historyRequest.current++; setHistoryStoreId(event.target.value); setHistory([]); setHistoryLoadedAt(""); setHistoryState("idle"); setHistoryError(""); }}>
-              <option value="">请选择有权查看的门店</option>
-              {stores.map((store) => <option key={store.id} value={store.id}>{store.name || "未命名门店"}</option>)}
-            </select>
-          </label> : null}
-          <section className="tk-section" data-field="service-history" aria-label="处理历史">
-            <h2 className="tk-subtitle">处理历史（本店记录，只读）</h2>
-            <p className="tk-note">
-              交班参考:以下为本店最近处理记录与当日按操作者聚合(仅本地事实,不含平台证实)。
-              {historyLoadedAt ? ` 拉取于 ${historyLoadedAt}。` : ""}
-            </p>
-            {historyError ? <p className="tk-note tk-danger" role="status">{historyError}</p> : null}
-            {!storeScope && !historyStoreId ? <p className="tk-note">请先选择交班门店，再读取原处理记录。</p> : null}
-            {historyState === "loading" ? <p className="tk-note">正在读取所选门店的处理记录…</p> : null}
-            <button className="tk-quiet" type="button" data-action="refresh-history" disabled={!storeScope && !historyStoreId || historyState === "loading"} onClick={() => void loadHistory()}>
-              重查处理历史
-            </button>
-            {(() => {
-              if (historyState !== "ready") return null;
-              const today = new Date().toISOString().slice(0, 10);
-              const perActor = new Map<string, number>();
-              for (const row of history) {
-                if (row.created_at.slice(0, 10) === today) {
-                  perActor.set(row.actor, (perActor.get(row.actor) ?? 0) + 1);
-                }
-              }
-              if (perActor.size === 0) return <p className="tk-note" data-field="shift-empty">今日本店暂无处理记录。</p>;
-              return (
-                <ul className="tk-list" data-field="shift-stats">
-                  {[...perActor.entries()].map(([actor, n]) => (
-                    <li key={actor}>今日 {actor || "(未记操作者)"}: {n} 笔</li>
-                  ))}
-                </ul>
-              );
-            })()}
-            {historyState !== "ready" ? null : history.length === 0 ? (
-              <p className="tk-note" data-field="history-empty">还没有处理记录。</p>
-            ) : (
-              <ul className="tk-list" data-field="history-list">
-                {history.slice(0, 50).map((row) => (
-                  <li key={row.id} data-op={row.op}>
-                    {row.created_at.slice(0, 19).replace("T", " ")} · {opText(row.op)} · 操作者 {row.actor || "(未记)"}
-                    {row.reason ? ` · ${row.reason}` : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+        </div>
 
+        {phase === "loading" ? <p className="pn-state-text" data-state="loading">正在读取…</p> : null}
+        {phase === "error" ? (
+          <div className="pn-card-subtle flex items-center gap-3" data-state="error">
+            <span className="pn-inline-err">{loadError || "没有读到门店数据。"}</span>
+            <Button variant="outline" size="sm" type="button" data-action="retry" onClick={() => setAttempt((a) => a + 1)}>
+              重试
+            </Button>
           </div>
-          {actionNote ? (
-            <p className="tk-note" data-field="action-note" role="status" data-state={!/未知|没有|未完成|未读到|尚未|待确认/.test(actionNote) && /完成|已处理|已更正/.test(actionNote) ? "ok" : "warn"}>
-              {actionNote}
-            </p>
-          ) : null}
-        </>
-      ) : null}
+        ) : null}
+
+        {phase === "ready" ? (
+          <div className="pn-verify-split">
+            <aside className="pn-verify-stage" aria-label="顾客端核销展示示例">
+              <PhonePreviewFrame
+                art="tea"
+                template="paper"
+                storeName={activeStoreName}
+                heroTitle={campaignTitle || "到店核验领礼"}
+                heroSubtitle="请向店员出示您的参与核验凭据、权益展示码或券码"
+                badgeText="顾客端展示示意（只读）"
+                modules={[
+                  {
+                    title: card ? "当前识别：参与待确认" : redemption ? `当前识别：${benefitStatusText(redemption.status)}` : "扫码或出示展示码",
+                    subtitle: card ? `参与状态：${card.status}` : redemption ? `券码 ${maskCode(redemption.code ?? "")}` : "打开顾客页 → 我的权益与凭证",
+                  },
+                  {
+                    title: "当面核验 · 单次留痕",
+                    subtitle: "扫码仅读取凭据，店员点击确认后才生效",
+                  },
+                ]}
+                ctaLabel="请向店员出示凭证"
+              />
+              <p className="text-center text-xs text-[var(--ink-3)] max-w-xs">
+                左侧展示顾客手机出示凭证的样式；所有发放与核销均在右侧核对确认后单次入账。
+              </p>
+            </aside>
+
+            <div className="pn-verify-desk">
+              <nav className="pn-seg w-fit" aria-label="服务台页签">
+                <Button variant="ghost" size="sm" type="button" className={tab === "serve" ? "is-active" : ""} aria-current={tab === "serve" ? "page" : undefined} onClick={() => setTab("serve")}>办理</Button>
+                <Button variant="ghost" size="sm" type="button" className={tab === "records" ? "is-active" : ""} aria-current={tab === "records" ? "page" : undefined} onClick={() => setTab("records")}>待确认与权益记录</Button>
+                <Button variant="ghost" size="sm" type="button" className={tab === "history" ? "is-active" : ""} aria-current={tab === "history" ? "page" : undefined} onClick={() => setTab("history")}>历史与交班</Button>
+              </nav>
+
+              <div hidden={tab !== "serve"} className="space-y-4">
+                <section className="pn-card" aria-label="扫描顾客凭证" data-section="scan">
+                  <div className="pn-section-head">
+                    <h2>扫描或手输顾客凭证</h2>
+                  </div>
+                  <p className="pn-state-text mb-3">无需预选活动。参与核验凭据、权益展示码和旧券码都在这里办理；识别后不会自动发放或核销。</p>
+                  {cameraMode === "camera" ? (
+                    <div data-field="camera-view" className="mb-3 space-y-2">
+                      <video ref={videoRef} playsInline muted data-field="scan-video" className="tk-video" />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        data-action="stop-camera"
+                        onClick={() => {
+                          stopCamera();
+                          setCameraMode("idle");
+                        }}
+                      >
+                        停止扫码
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button type="button" size="sm" data-action="start-camera" disabled={busy} onClick={() => void startCamera()}>
+                      扫描顾客二维码
+                    </Button>
+                  )}
+                  <div data-field="manual-entry" className="mt-4 space-y-2">
+                    <label className="pn-field-group">
+                      <span className="pn-field-label">手输顾客凭证（相机不可用时）</span>
+                      <input
+                        className="pn-field"
+                        data-field="scan-input"
+                        value={scanText}
+                        onChange={(event) => setScanText(event.target.value)}
+                        placeholder="核验凭据、展示码或券码"
+                        autoComplete="off"
+                        inputMode="text"
+                      />
+                    </label>
+                    <Button variant="outline" size="sm" type="button" data-action="open-credential" disabled={busy} onClick={() => void openCredential(scanText)}>
+                      识别并打开凭证
+                    </Button>
+                  </div>
+                  {scanNote ? <p className="pn-state-text mt-3" data-field="scan-note">{scanNote}</p> : null}
+                </section>
+
+                {card ? (
+                  <ParticipationCardView
+                    key={card.id}
+                    card={card}
+                    campaignTitle={campaignTitle || "活动"}
+                    batches={cardBatches}
+                    benefit={cardBenefit}
+                    canConfirm={confirmAllowed && card.confirmation_allowed === true}
+                    busy={busy}
+                    pendingConfirmation={pendingConfirmation?.participation_id === card.id ? pendingConfirmation : null}
+                    onConfirm={(body, evidence) => void confirmCard(body, evidence)}
+                    onNotFit={notFit}
+                    onClose={() => setCard(null)}
+                  />
+                ) : null}
+
+                {redemption ? (
+                  <RedemptionCardView
+                    key={redemption.id}
+                    benefit={redemption}
+                    reverseAllowed={reverseAllowed}
+                    busy={busy}
+                    onRedeem={(storeId) => void redeemBenefit(redemption, storeId)}
+                    onReverse={(reason) => void reverseBenefit(redemption, reason)}
+                    onClose={() => setRedemption(null)}
+                  />
+                ) : null}
+              </div>
+
+              <div hidden={tab !== "records"} className="space-y-4">
+                <label className="pn-card pn-field-group">
+                  <span className="pn-field-label">查看活动的待确认与权益记录</span>
+                  <select className="pn-field" value={campaignId} onChange={(event) => setCampaignId(event.target.value)}>
+                    <option value="">请选择要查看的活动</option>
+                    {campaigns.map((item) => <option key={item.id} value={item.id}>{item.title || "未命名活动"}</option>)}
+                  </select>
+                </label>
+                <section className="pn-card" aria-label="待确认" data-section="review">
+                  <div className="pn-section-head">
+                    <h2>待确认（顾客自报）</h2>
+                  </div>
+                  {reviewQueue.length === 0 ? (
+                    <p className="pn-state-text" data-field="review-empty">没有待核验的自报。空不是已处理。</p>
+                  ) : (
+                    <ul className="pn-mod-list" data-field="review-list">
+                      {reviewQueue.map((item) => (
+                        <li key={item.attempt_id} className="pn-mod-row flex-col items-start gap-1">
+                          <span className="text-xs font-medium">自报 {item.platform} · 参与引用 {item.participation_ref}</span>
+                          <span className="pn-state-text">（自报不是官方回执；请让顾客出示参与码，核对后在参与卡里确认）</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="pn-card" aria-label="已发放与已核销记录" data-section="records">
+                  <div className="pn-section-head">
+                    <h2>已发放 / 已核销记录</h2>
+                  </div>
+                  {visibleBenefits.length === 0 ? (
+                    <p className="pn-state-text" data-field="benefits-empty">
+                      {storeScope ? "本店还没有权益记录。没有事实不写已发放。" : "还没有权益记录。没有事实不写已发放。"}
+                    </p>
+                  ) : (
+                    <ul className="pn-mod-list" data-field="benefit-list">
+                      {visibleBenefits.map((ben) => (
+                        <li key={ben.id} className="pn-mod-row" data-benefit-id={ben.id} data-benefit-status={ben.status}>
+                          <span className="text-xs" data-field="benefit-line">
+                            {benefitStatusText(ben.status)} · {evidenceText(ben.evidence)} · 券码 {maskCode(ben.code ?? "")}
+                            {ben.store_id ? ` · 门店 ${ben.store_id}` : ""}
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            data-action="open-record"
+                            onClick={() => {
+                              setRedemption(ben);
+                              setCard(null);
+                              setTab("serve");
+                            }}
+                          >
+                            打开核销卡
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {reverseAllowed ? (
+                    <p className="pn-state-text mt-2" data-field="reverse-note">更正撤销在核销卡里，仅总部角色可用，且必须注明原因。</p>
+                  ) : null}
+                </section>
+              </div>
+
+              <div hidden={tab !== "history"} className="space-y-4">
+                {!storeScope ? (
+                  <label className="pn-card pn-field-group">
+                    <span className="pn-field-label">交班门店</span>
+                    <select className="pn-field" value={historyStoreId} onChange={(event) => { historyRequest.current++; setHistoryStoreId(event.target.value); setHistory([]); setHistoryLoadedAt(""); setHistoryState("idle"); setHistoryError(""); }}>
+                      <option value="">请选择有权查看的门店</option>
+                      {stores.map((store) => <option key={store.id} value={store.id}>{store.name || "未命名门店"}</option>)}
+                    </select>
+                  </label>
+                ) : null}
+                <section className="pn-card" data-field="service-history" aria-label="处理历史">
+                  <div className="pn-section-head">
+                    <h2>处理历史（本店记录，只读）</h2>
+                    <Button variant="outline" size="sm" type="button" data-action="refresh-history" disabled={!storeScope && !historyStoreId || historyState === "loading"} onClick={() => void loadHistory()}>
+                      重查处理历史
+                    </Button>
+                  </div>
+                  <p className="pn-state-text mb-3">
+                    交班参考:以下为本店最近处理记录与当日按操作者聚合(仅本地事实,不含平台证实)。
+                    {historyLoadedAt ? ` 拉取于 ${historyLoadedAt}。` : ""}
+                  </p>
+                  {historyError ? <p className="pn-inline-err mb-2" role="status">{historyError}</p> : null}
+                  {!storeScope && !historyStoreId ? <p className="pn-state-text">请先选择交班门店，再读取原处理记录。</p> : null}
+                  {historyState === "loading" ? <p className="pn-state-text">正在读取所选门店的处理记录…</p> : null}
+                  {(() => {
+                    if (historyState !== "ready") return null;
+                    const today = new Date().toISOString().slice(0, 10);
+                    const perActor = new Map<string, number>();
+                    for (const row of history) {
+                      if (row.created_at.slice(0, 10) === today) {
+                        perActor.set(row.actor, (perActor.get(row.actor) ?? 0) + 1);
+                      }
+                    }
+                    if (perActor.size === 0) return <p className="pn-state-text" data-field="shift-empty">今日本店暂无处理记录。</p>;
+                    return (
+                      <ul className="pn-mod-list mb-3" data-field="shift-stats">
+                        {[...perActor.entries()].map(([actor, n]) => (
+                          <li key={actor} className="pn-mod-row text-xs">今日 {actor || "(未记操作者)"}: {n} 笔</li>
+                        ))}
+                      </ul>
+                    );
+                  })()}
+                  {historyState !== "ready" ? null : history.length === 0 ? (
+                    <p className="pn-state-text" data-field="history-empty">还没有处理记录。</p>
+                  ) : (
+                    <ul className="pn-mod-list" data-field="history-list">
+                      {history.slice(0, 50).map((row) => (
+                        <li key={row.id} className="pn-mod-row text-xs" data-op={row.op}>
+                          {row.created_at.slice(0, 19).replace("T", " ")} · {opText(row.op)} · 操作者 {row.actor || "(未记)"}
+                          {row.reason ? ` · ${row.reason}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+
+              {actionNote ? (
+                <p className="pn-card-subtle text-sm" data-field="action-note" role="status" data-state={!/未知|没有|未完成|未读到|尚未|待确认/.test(actionNote) && /完成|已处理|已更正/.test(actionNote) ? "ok" : "warn"}>
+                  {actionNote}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <PrintCardsDialog
+        open={printOpen}
+        onOpenChange={setPrintOpen}
+        storeName={activeStoreName}
+        items={touchpoints}
+      />
     </main>
   );
 }

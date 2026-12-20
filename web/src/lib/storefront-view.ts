@@ -46,6 +46,14 @@ export interface StorefrontPayload {
   sections?: unknown;
   actions?: unknown;
   activity_cards?: unknown;
+  presentation?: unknown;
+}
+
+export interface StorefrontPresentationView {
+  heroTitle: string;
+  heroSubtitle: string;
+  heroArt: "tea" | "cake" | "coffee";
+  template: "paper" | "dark" | "sun";
 }
 
 export interface StorefrontView {
@@ -56,6 +64,7 @@ export interface StorefrontView {
   actions: StorefrontActionView[];
   /** 活动卡原始数组(经 activityCards() 容忍解析后消费)。 */
   activityCardsRaw: unknown;
+  presentation?: StorefrontPresentationView;
 }
 
 // 4584 服务端动作 kind 白名单(store.ListPublicStoreActions 只放行已映射实例)。
@@ -111,6 +120,21 @@ function parseSections(raw: unknown): StorefrontSectionView[] {
   return out;
 }
 
+function parsePresentation(raw: unknown): StorefrontPresentationView | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const rec = raw as Record<string, unknown>;
+  const rawArt = str(rec.hero_art);
+  const heroArt = rawArt === "cake" || rawArt === "coffee" ? rawArt : "tea";
+  const rawTpl = str(rec.template);
+  const template = rawTpl === "dark" || rawTpl === "sun" ? rawTpl : "paper";
+  return {
+    heroTitle: str(rec.hero_title),
+    heroSubtitle: str(rec.hero_subtitle),
+    heroArt,
+    template,
+  };
+}
+
 /** 解析 storefronts 公共读载荷;结构不完整返回 null(页面按不可用处理)。 */
 export function parseStorefront(payload: unknown): StorefrontView | null {
   if (payload === null || typeof payload !== "object") return null;
@@ -133,6 +157,7 @@ export function parseStorefront(payload: unknown): StorefrontView | null {
     sections: parseSections(rec.sections),
     actions: parseActions(rec.actions),
     activityCardsRaw: rec.activity_cards,
+    presentation: parsePresentation(rec.presentation),
   };
 }
 

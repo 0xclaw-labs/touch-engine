@@ -24,17 +24,16 @@ function readSrc(rel: string): string {
 }
 
 describe("HUI-2628 任务导向共享导航与角色门控", () => {
-  it("主导航围绕今天、门店、推广活动、内容中心、经营结果，高频内容中心始终直达", () => {
+  it("主导航收敛为今日门店、首页与活动、顾客与核销三项，次级全能力收口到抽屉/命令面板", () => {
     const ownerNav = visibleWorkNav({ role: "org_owner", serviceDesk: true });
     expect(ownerNav.primary.map((i) => i.label)).toEqual([
-      "今天",
-      "门店",
-      "推广活动",
-      "内容中心",
-      "经营结果",
-      "确认与核销",
+      "今日门店",
+      "首页与活动",
+      "顾客与核销",
     ]);
-    expect(ownerNav.primary.find((i) => i.href === "/work/materials")?.label).toBe("内容中心");
+    expect(ownerNav.secondary.find((i) => i.href === "/work/materials")?.label).toBe("内容中心");
+    expect(ownerNav.secondary.find((i) => i.href === "/work/campaigns")?.label).toBe("推广活动");
+    expect(ownerNav.secondary.find((i) => i.href === "/work/analytics")?.label).toBe("经营结果");
 
     const deskOff = visibleWorkNav({ role: "org_owner", serviceDesk: false });
     expect(deskOff.primary.some((i) => i.href === "/work/service")).toBe(false);

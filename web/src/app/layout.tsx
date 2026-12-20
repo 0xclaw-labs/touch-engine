@@ -3,6 +3,7 @@ import "./globals.css";
 import "./touch.css";
 import "../styles/generated/painuo/v1/tokens.css";
 import "../styles/generated/painuo/v1/aliases.css";
+import "../styles/painuo-v2.css";
 
 export const metadata: Metadata = {
   title: "碰一碰",

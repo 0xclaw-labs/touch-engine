@@ -229,7 +229,7 @@ func (s *Server) storefrontPublicPayload(rec store.StoreRecord, version store.St
 	for _, svc := range store.ServicesFromSnapshots(version.Services) {
 		services = append(services, publicStoreServiceItem(svc))
 	}
-	return map[string]any{
+	out := map[string]any{
 		"services":            services,
 		"schema_version":      storefrontSchemaVersion,
 		"store_code":          version.StoreCode,
@@ -245,4 +245,8 @@ func (s *Server) storefrontPublicPayload(rec store.StoreRecord, version store.St
 		"activity_cards": activityCards,
 		"policy_links":   []any{},
 	}
+	if version.Presentation != nil {
+		out["presentation"] = version.Presentation
+	}
+	return out
 }

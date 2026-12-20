@@ -25,7 +25,7 @@ import {
 
 describe("service desk entry visibility", () => {
   it("label and href are merchant language, pointing at the future page", () => {
-    expect(SERVICE_DESK_LABEL).toBe("确认与核销");
+    expect(SERVICE_DESK_LABEL).toBe("顾客与核销");
     expect(SERVICE_DESK_HREF).toBe("/work/service");
   });
 
