@@ -16,6 +16,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { classifyEntry, failureState, STATE_ACTION, STATE_TEXT, storeNoticeText, type PublicUiState } from "@/lib/public-state";
 import { failureText } from "@/lib/failure-copy";
 import { inSiteTargetFromParams } from "@/lib/safe-redirect";
+import { HeroArtworkSVG } from "@/components/v2/PhonePreviewFrame";
 import {
   actionClickRecord,
   activityBlocks,
@@ -118,7 +119,7 @@ interface PublicRewardSummary {
 
 export function PublicCampaign({ lane = "activity" }: { lane?: "activity" | "contact" }) {
   return (
-    <Suspense fallback={<main className="tk-public" data-state="loading" data-lane={lane}><p className="tk-note">正在读取</p></main>}>
+    <Suspense fallback={<main className="pn-public-wrap tk-public" data-state="loading" data-lane={lane}><p className="tk-note">正在读取</p></main>}>
       <PublicCampaignInner lane={lane} />
     </Suspense>
   );
@@ -753,35 +754,41 @@ function PublicCampaignInner({ lane }: { lane: "activity" | "contact" }) {
   const visitorNote = publicVisitorCopy({ action: submitted ? "lead" : "browse" });
 
   return (
-    <main data-testid="public-activity" data-pattern="public_consumer" data-columns={columns} data-viewport={width} data-state={state} data-lane={lane} className="tk-public">
-      <div className="tk-public-card">
-        {state !== "available" && (
-          <div data-testid="degraded-state">
-            <h1 className="tk-public-title">{headline}</h1>
-            {action && <p className="tk-note">{action}</p>}
-            {state === "network_error" && (
-              <button type="button" onClick={retry} className="tk-quiet">
-                重试
-              </button>
-            )}
-            {inSiteTarget && (
-              <p className="tk-gap">
-                <a href={inSiteTarget}>返回</a>
-              </p>
-            )}
-          </div>
-        )}
-        {state === "available" && (
-          <p data-testid="visitor-no-balance" className="tk-note">{visitorNote.text}</p>
-        )}
-        {state === "available" && publicSectionOrder().map((section) => sectionNodes[section])}
-        {view?.brand_shell?.display_name && (
-          <footer className="tk-public-foot">
-            技术服务 {view.brand_shell.display_name}
-            {view.brand_shell.support_name ? ` · ${view.brand_shell.support_name}` : ""}
-            {view.brand_shell.support_contact ? ` · ${view.brand_shell.support_contact}` : ""}
-          </footer>
-        )}
+    <main data-testid="public-activity" data-pattern="public_consumer" data-columns={columns} data-viewport={width} data-state={state} data-lane={lane} className="pn-public-wrap tk-public">
+      <div className="pn-public-frame">
+        <div className="pn-public-hero">
+          <HeroArtworkSVG art="tea" />
+          <div className="pn-phone-hero-shade" />
+        </div>
+        <div className="pn-public-sheet tk-public-card">
+          {state !== "available" && (
+            <div data-testid="degraded-state">
+              <h1 className="tk-public-title">{headline}</h1>
+              {action && <p className="tk-note">{action}</p>}
+              {state === "network_error" && (
+                <button type="button" onClick={retry} className="tk-quiet">
+                  重试
+                </button>
+              )}
+              {inSiteTarget && (
+                <p className="tk-gap">
+                  <a href={inSiteTarget}>返回</a>
+                </p>
+              )}
+            </div>
+          )}
+          {state === "available" && (
+            <p data-testid="visitor-no-balance" className="tk-note">{visitorNote.text}</p>
+          )}
+          {state === "available" && publicSectionOrder().map((section) => sectionNodes[section])}
+          {view?.brand_shell?.display_name && (
+            <footer className="tk-public-foot">
+              技术服务 {view.brand_shell.display_name}
+              {view.brand_shell.support_name ? ` · ${view.brand_shell.support_name}` : ""}
+              {view.brand_shell.support_contact ? ` · ${view.brand_shell.support_contact}` : ""}
+            </footer>
+          )}
+        </div>
       </div>
     </main>
   );

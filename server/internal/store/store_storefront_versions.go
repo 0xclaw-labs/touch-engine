@@ -80,6 +80,7 @@ type StorefrontVersion struct {
 	OfferRefs          []string                            `json:"offer_refs"`
 	CampaignRefs       []string                            `json:"campaign_refs"`
 	BrandRef           string                              `json:"brand_ref"`
+	Presentation       *storefrontversion.Presentation     `json:"presentation,omitempty"`
 	SummaryFingerprint string                              `json:"summary_fingerprint"`
 	CreatedBy          string                              `json:"created_by"`
 	CreatedAt          string                              `json:"created_at"`
@@ -110,20 +111,26 @@ type StorefrontPublishResult struct {
 }
 
 const storefrontVersionCols = `id,tenant_id,store_id,store_code,revision,status,sections,actions,` +
-	`action_revision_refs,offer_refs,campaign_refs,brand_ref,summary_fingerprint,created_by,created_at,updated_at,published_at,services,services_revision`
+	`action_revision_refs,offer_refs,campaign_refs,brand_ref,summary_fingerprint,created_by,created_at,updated_at,published_at,services,services_revision,presentation_json`
 
 func scanStorefrontVersion(sc interface{ Scan(...any) error }) (StorefrontVersion, error) {
 	var v StorefrontVersion
 	var sections, actions, refs, offers, campaigns string
-	var services sql.NullString
+	var services, presJSON sql.NullString
 	err := sc.Scan(&v.ID, &v.TenantID, &v.StoreID, &v.StoreCode, &v.Revision, &v.Status,
 		&sections, &actions, &refs, &offers, &campaigns, &v.BrandRef, &v.SummaryFingerprint,
-		&v.CreatedBy, &v.CreatedAt, &v.UpdatedAt, &v.PublishedAt, &services, &v.ServicesRevision)
+		&v.CreatedBy, &v.CreatedAt, &v.UpdatedAt, &v.PublishedAt, &services, &v.ServicesRevision, &presJSON)
 	if err != nil {
 		return StorefrontVersion{}, err
 	}
 	if services.Valid {
 		_ = json.Unmarshal([]byte(services.String), &v.Services)
+	}
+	if presJSON.Valid && strings.TrimSpace(presJSON.String) != "" {
+		var p storefrontversion.Presentation
+		if uerr := json.Unmarshal([]byte(presJSON.String), &p); uerr == nil {
+			v.Presentation = &p
+		}
 	}
 	_ = json.Unmarshal([]byte(sections), &v.Sections)
 	_ = json.Unmarshal([]byte(actions), &v.Actions)
@@ -156,7 +163,31 @@ func (v StorefrontVersion) DraftDocument() storefrontversion.Document {
 		Sections: v.Sections, Actions: v.Actions, ActionRefs: v.ActionRefs,
 		Services: v.Services, ServicesRevision: v.ServicesRevision,
 		OfferRefs: v.OfferRefs, CampaignRefs: v.CampaignRefs, BrandRef: v.BrandRef,
+		Presentation: v.Presentation,
 	}
+}
+
+func clonePresentation(p *storefrontversion.Presentation) *storefrontversion.Presentation {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.HeroTitle = strings.TrimSpace(cp.HeroTitle)
+	cp.HeroSubtitle = strings.TrimSpace(cp.HeroSubtitle)
+	cp.HeroArt = strings.TrimSpace(cp.HeroArt)
+	cp.Template = strings.TrimSpace(cp.Template)
+	if len(p.Modules) > 0 {
+		cp.Modules = append([]storefrontversion.ModuleSetting(nil), p.Modules...)
+	}
+	return &cp
+}
+
+func marshalPresentation(p *storefrontversion.Presentation) string {
+	if p == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(p)
+	return string(raw)
 }
 
 func draftFingerprint(doc storefrontversion.Document) string {
@@ -276,7 +307,7 @@ func (s *Store) SaveStorefrontDraft(tenantID, storeID string, expectedRevision i
 		Sections: append([]storefrontversion.Section{}, doc.Sections...), Actions: snaps, ActionRefs: refs,
 		Services: doc.Services, ServicesRevision: serviceRevision,
 		OfferRefs: normalizeStringList(doc.OfferRefs), CampaignRefs: normalizeStringList(doc.CampaignRefs),
-		BrandRef: strings.TrimSpace(doc.BrandRef), CreatedBy: actor,
+		BrandRef: strings.TrimSpace(doc.BrandRef), Presentation: clonePresentation(doc.Presentation), CreatedBy: actor,
 	}
 	if hasLatest && latest.Status == StorefrontStatusDraft {
 		if draftFingerprint(desired.DraftDocument()) == draftFingerprint(latest.DraftDocument()) {
@@ -310,13 +341,14 @@ func (s *Store) SaveStorefrontDraft(tenantID, storeID string, expectedRevision i
 	offers, _ := json.Marshal(desired.OfferRefs)
 	campaigns, _ := json.Marshal(desired.CampaignRefs)
 	servicesJSON, _ := json.Marshal(desired.Services)
+	presJSON := marshalPresentation(desired.Presentation)
 	if _, err := s.DB.Exec(`INSERT INTO storefront_versions(
 			id,tenant_id,store_id,store_code,revision,status,sections,actions,action_revision_refs,
-			offer_refs,campaign_refs,brand_ref,summary_fingerprint,created_by,created_at,updated_at,published_at,services,services_revision)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			offer_refs,campaign_refs,brand_ref,summary_fingerprint,created_by,created_at,updated_at,published_at,services,services_revision,presentation_json)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		desired.ID, tenantID, storeID, desired.StoreCode, desired.Revision, desired.Status,
 		string(sections), string(actions), string(refsJSON), string(offers), string(campaigns),
-		desired.BrandRef, "", actor, desired.CreatedAt, desired.CreatedAt, "", string(servicesJSON), serviceRevision); err != nil {
+		desired.BrandRef, "", actor, desired.CreatedAt, desired.CreatedAt, "", string(servicesJSON), serviceRevision, presJSON); err != nil {
 		return StorefrontVersion{}, err
 	}
 	s.bumpEpoch()
@@ -331,13 +363,14 @@ func (s *Store) updateStorefrontVersionRow(v StorefrontVersion) error {
 	offers, _ := json.Marshal(v.OfferRefs)
 	campaigns, _ := json.Marshal(v.CampaignRefs)
 	servicesJSON, _ := json.Marshal(v.Services)
+	presJSON := marshalPresentation(v.Presentation)
 	res, err := s.DB.Exec(`UPDATE storefront_versions SET
 			store_code=?,revision=?,status=?,sections=?,actions=?,action_revision_refs=?,
-			offer_refs=?,campaign_refs=?,brand_ref=?,summary_fingerprint=?,updated_at=?,published_at=?,services=?,services_revision=?
+			offer_refs=?,campaign_refs=?,brand_ref=?,summary_fingerprint=?,updated_at=?,published_at=?,services=?,services_revision=?,presentation_json=?
 		WHERE id=? AND tenant_id=? AND store_id=? AND revision=? AND status='draft'`,
 		v.StoreCode, v.Revision, v.Status, string(sections), string(actions), string(refsJSON),
 		string(offers), string(campaigns), v.BrandRef, v.SummaryFingerprint, v.UpdatedAt, v.PublishedAt,
-		string(servicesJSON), v.ServicesRevision, v.ID, v.TenantID, v.StoreID, v.Revision-1)
+		string(servicesJSON), v.ServicesRevision, presJSON, v.ID, v.TenantID, v.StoreID, v.Revision-1)
 	if err != nil {
 		return err
 	}
@@ -599,7 +632,7 @@ func (s *Store) GetStorefrontPublishedByCode(code string) (StorefrontVersion, er
 	v, err := scanStorefrontVersion(s.DB.QueryRow(
 		`SELECT v.id,v.tenant_id,v.store_id,v.store_code,v.revision,v.status,v.sections,v.actions,
 			v.action_revision_refs,v.offer_refs,v.campaign_refs,v.brand_ref,v.summary_fingerprint,
-			v.created_by,v.created_at,v.updated_at,v.published_at,v.services,v.services_revision
+			v.created_by,v.created_at,v.updated_at,v.published_at,v.services,v.services_revision,v.presentation_json
 		 FROM storefront_versions v
 		 JOIN store_storefronts f ON f.store_id = v.store_id AND f.storefront_revision = v.revision
 		 WHERE f.store_code = ?`, strings.TrimSpace(code)))

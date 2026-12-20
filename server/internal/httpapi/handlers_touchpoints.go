@@ -664,6 +664,9 @@ func (s *Server) handlePublicTouchpoint(w http.ResponseWriter, r *http.Request) 
 
 	switch res.Outcome {
 	case store.TpRedirect:
+		if res.AliasID != "" && res.TenantID != "" {
+			_ = s.St.RecordTouchpointHit(res.AliasID, res.TenantID, time.Now().UTC())
+		}
 		payload := map[string]any{
 			"schema_version":   touchpointSchemaVersion,
 			"state":            string(res.State),

@@ -11,7 +11,7 @@
  */
 
 export const SERVICE_DESK_HREF = "/work/service";
-export const SERVICE_DESK_LABEL = "确认与核销";
+export const SERVICE_DESK_LABEL = "顾客与核销";
 
 export type SessionFeatures = { serviceDesk: boolean } | undefined;
 

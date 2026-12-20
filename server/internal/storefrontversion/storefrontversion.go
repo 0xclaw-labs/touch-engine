@@ -112,6 +112,23 @@ type ServiceSnapshot struct {
 	Revision    int            `json:"revision"`
 }
 
+// ModuleSetting configures whether one storefront block is shown to guests.
+type ModuleSetting struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Enabled bool   `json:"enabled"`
+}
+
+// Presentation holds optional storefront visual & hero copy preferences from
+// the split workbench editor. Nil preserves byte-identical legacy documents.
+type Presentation struct {
+	HeroTitle    string          `json:"hero_title,omitempty"`
+	HeroSubtitle string          `json:"hero_subtitle,omitempty"`
+	HeroArt      string          `json:"hero_art,omitempty"`
+	Template     string          `json:"template,omitempty"`
+	Modules      []ModuleSetting `json:"modules,omitempty"`
+}
+
 // Document is one storefront version's merchant-authored shape.
 type Document struct {
 	Services         []ServiceSnapshot
@@ -122,6 +139,7 @@ type Document struct {
 	OfferRefs        []string
 	CampaignRefs     []string
 	BrandRef         string
+	Presentation     *Presentation `json:"presentation,omitempty"`
 }
 
 // LiveAction is the read-only live fact set the caller assembles from the
@@ -244,6 +262,27 @@ func FatalProblems(doc Document) []string {
 	}
 	if runeCount(doc.BrandRef) > maxRefRunes {
 		add("brand_ref_too_long")
+	}
+	if p := doc.Presentation; p != nil {
+		switch strings.TrimSpace(p.Template) {
+		case "", "paper", "dark", "sun":
+		default:
+			add("presentation_template_invalid")
+		}
+		switch strings.TrimSpace(p.HeroArt) {
+		case "", "tea", "cake", "coffee":
+		default:
+			add("presentation_hero_art_invalid")
+		}
+		if runeCount(p.HeroTitle) > 80 {
+			add("presentation_hero_title_too_long")
+		}
+		if runeCount(p.HeroSubtitle) > 140 {
+			add("presentation_hero_subtitle_too_long")
+		}
+		if len(p.Modules) > 20 {
+			add("presentation_modules_too_many")
+		}
 	}
 	return problems
 }
@@ -387,6 +426,14 @@ func ChangeSummary(prev, next Document) []string {
 	if (len(prev.Services) > 0 || len(next.Services) > 0) && string(prevServices) != string(nextServices) {
 		digest := sha256.Sum256(nextServices)
 		out = append(out, "services_changed:"+hex.EncodeToString(digest[:]))
+	}
+	if prev.Presentation != nil || next.Presentation != nil {
+		prevPres, _ := json.Marshal(prev.Presentation)
+		nextPres, _ := json.Marshal(next.Presentation)
+		if string(prevPres) != string(nextPres) {
+			digest := sha256.Sum256(nextPres)
+			out = append(out, "presentation_changed:"+hex.EncodeToString(digest[:]))
+		}
 	}
 	return out
 }

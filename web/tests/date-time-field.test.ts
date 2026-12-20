@@ -52,13 +52,19 @@ function setInputValue(input: HTMLInputElement, value: string) {
 describe("DateTimeField 复合件", () => {
   it("打开 → 选日期 → 填时间槽 → 回调收到 YYYY-MM-DDTHH:mm 同口径值", async () => {
     const onChange = vi.fn();
-    await act(async () => {
-      root.render(createElement(DateTimeField, {
+    function renderField(val: string) {
+      return createElement(DateTimeField, {
         name: "claim_from",
         "aria-label": "领取开始时间",
-        value: "",
-        onChange,
-      }));
+        value: val,
+        onChange: (next: string) => {
+          onChange(next);
+          root.render(renderField(next));
+        },
+      });
+    }
+    await act(async () => {
+      root.render(renderField(""));
     });
 
     // hidden input 承载提交值（对齐原生 datetime-local 的 FormData 行为）。

@@ -662,6 +662,8 @@ type TouchpointResolution struct {
 	State     ResolveOutcome
 	// BindingRevision mirrors the alias revision for the public payload.
 	BindingRevision int64
+	AliasID         string `json:"-"`
+	TenantID        string `json:"-"`
 }
 
 // TouchpointRows is the cacheable form of everything the resolution consumes
@@ -755,7 +757,8 @@ func DecideTouchpoint(rows TouchpointRows, at time.Time) TouchpointResolution {
 			return TouchpointResolution{Outcome: TpDisabled, TargetType: TargetStore, BindingRevision: rev}
 		}
 		return TouchpointResolution{Outcome: TpRedirect, TargetType: TargetStore,
-			StoreCode: rows.StoreCode, State: OutcomeAvailable, BindingRevision: rev}
+			StoreCode: rows.StoreCode, State: OutcomeAvailable, BindingRevision: rev,
+			AliasID: rows.Alias.ID, TenantID: rows.Alias.TenantID}
 	}
 	// legacy 行为逐字节保留:目标行缺失 → not_found(先于停用判定);停用只看别名自身。
 	if !rows.HasCampaign || !rows.HasLink {
@@ -770,7 +773,8 @@ func DecideTouchpoint(rows TouchpointRows, at time.Time) TouchpointResolution {
 		return TouchpointResolution{Outcome: TpNotFound, TargetType: TargetLegacyCampaign, BindingRevision: rev}
 	}
 	return TouchpointResolution{Outcome: TpRedirect, TargetType: TargetLegacyCampaign,
-		Code: rows.Link.Code, State: state.Outcome, BindingRevision: rev}
+		Code: rows.Link.Code, State: state.Outcome, BindingRevision: rev,
+		AliasID: rows.Alias.ID, TenantID: rows.Alias.TenantID}
 }
 
 // ResolveTouchpoint is the direct (uncached) stable-entry lookup.

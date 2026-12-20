@@ -7,6 +7,7 @@ import { useAppSwitch } from "@/components/eco-nav/use-app-switch";
 import type { EcoNavModel } from "@/lib/eco-nav/model";
 import { commitTenantSwitch } from "@/lib/eco-nav/touch-shell";
 import type { MembershipScope } from "@/lib/workspace-tenant";
+import { EcoNavShellProvider } from "@/components/v2/UnifiedTouchShell";
 import { AdminSidebar } from "./AdminSidebar";
 
 export function AdminShell({
@@ -51,27 +52,26 @@ export function AdminShell({
     };
   }, []);
 
-  const body = (
-    <>
-      {model ? (
-        <EcoTopNav
-          model={model}
-          nickname={nickname}
-          sessionRole={sessionRole}
-          resolveLaunchTarget={resolveLaunchTarget}
-          onSwitchApp={switchApp}
-          onLogout={onLogout}
-          onTenantChange={(tenantId) => {
-            const committed = commitTenantSwitch(model?.provenance ?? "", tenantId);
-            if (committed) onTenantChange(committed);
-          }}
-        />
-      ) : null}
-      {children}
-    </>
-  );
-
   if (scopes) {
+    const body = (
+      <>
+        {model ? (
+          <EcoTopNav
+            model={model}
+            nickname={nickname}
+            sessionRole={sessionRole}
+            resolveLaunchTarget={resolveLaunchTarget}
+            onSwitchApp={switchApp}
+            onLogout={onLogout}
+            onTenantChange={(tenantId) => {
+              const committed = commitTenantSwitch(model?.provenance ?? "", tenantId);
+              if (committed) onTenantChange(committed);
+            }}
+          />
+        ) : null}
+        {children}
+      </>
+    );
     return (
       <AdminSidebar
         scopes={scopes}
@@ -84,5 +84,18 @@ export function AdminShell({
     );
   }
 
-  return body;
+  return (
+    <EcoNavShellProvider
+      value={{
+        model,
+        nickname,
+        onLogout,
+        onTenantChange,
+        resolveLaunchTarget,
+        onSwitchApp: switchApp,
+      }}
+    >
+      {children}
+    </EcoNavShellProvider>
+  );
 }
